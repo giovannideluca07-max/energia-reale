@@ -1,0 +1,44 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1094127,
+    "appName": "Energia Reale",
+    "appType": "app",
+    "version": { "code": 2, "name": "1.0.1" },
+    "icon": "icon.png",
+    "vender": "personale",
+    "description": "Energia e calorie ricalcolate da battito, stress, sonno e passi"
+  },
+  "permissions": [
+    "data:user.info",
+    "data:user.hd.heart_rate",
+    "data:user.hd.stress",
+    "data:user.hd.sleep",
+    "data:user.hd.step",
+    "data:user.hd.calorie",
+    "data:user.hd.workout",
+    "data:os.device.info",
+    "device:os.alarm",
+    "device:os.bg_service"
+  ],
+  "runtime": {
+    "apiVersion": { "compatible": "4.0", "target": "4.2", "minVersion": "4.0" }
+  },
+  "debug": false,
+  "targets": {
+    "trex3pro": {
+      "module": {
+        "page": { "pages": ["pages/index", "pages/export"] },
+        "app-service": { "services": ["app-service/recorder"] }
+      },
+      "platforms": [
+        { "name": "T-Rex 3 Pro 44mm", "deviceSource": 10682624 },
+        { "name": "T-Rex 3 Pro 44mm", "deviceSource": 10682625 },
+        { "name": "T-Rex 3 Pro 44mm", "deviceSource": 10682627 }
+      ],
+      "designWidth": 466
+    }
+  },
+  "i18n": { "it-IT": { "appName": "Energia Reale" }, "en-US": { "appName": "Energia Reale" } },
+  "defaultLanguage": "it-IT"
+}

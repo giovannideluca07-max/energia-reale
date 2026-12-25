@@ -1,0 +1,47 @@
+# A ogni push su main: prove, compilazione e pubblicazione della pagina di installazione.
+# Una volta sola: Settings -> Pages -> Source: "GitHub Actions" (il repository deve essere pubblico).
+name: Pubblica
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pubblica
+  cancel-in-progress: false
+
+jobs:
+  pubblica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.pubblica.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - name: Versione
+        run: node -e "const f=require('fs'),a=JSON.parse(f.readFileSync('app.json'));const n=+process.env.GITHUB_RUN_NUMBER;a.app.version={code:n+2,name:'1.1.'+n};f.writeFileSync('app.json',JSON.stringify(a,null,2))"
+      - name: Compila
+        run: |
+          npm install -g @zeppos/zeus-cli@1.10.3
+          zeus build </dev/null
+      - id: pagine
+        uses: actions/configure-pages@v5
+      - run: node scripts/site.mjs "${{ steps.pagine.outputs.base_url }}"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: pubblica
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,80 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { computeDay, bmrPerMin, spreadSteps, DEEP, LIGHT, REM } from '../lib/engine.js'
+import { normalizeSleep, mergeSessions, stressToMinutes } from '../lib/normalize.js'
+
+export const P = { weight: 73, height: 180, age: 35, male: true, rest: 58, max: 183, vo2max: 42 }
+const walkDay = (hr) => ({ n: 14, hr: Array(14).fill(hr), stress: [], samples: [[14, 1432, 101, 0]], sleep: [] })
+
+// Giornata sintetica: sonno fino alle 7, lavoro, attivita' opzionale alle 18
+export function synth({ st = 35, hr = 74, sleepSt = 15, sleepHr = 56, workout = 0 } = {}) {
+  const H = [], S = [], samples = []
+  let steps = 0
+  for (let i = 0; i < 1440; i++) {
+    const asleep = i < 420 || i >= 1410
+    let h = asleep ? sleepHr : hr
+    if (workout && i >= 1080 && i < 1080 + workout) h = 150
+    H.push(h); S.push(asleep ? sleepSt : st)
+    if (!asleep) steps += 7
+    if (i % 5 === 4) samples.push([i + 1, steps, 0, 0])
+  }
+  const sleep = [[-30, 60, LIGHT], [60, 150, DEEP], [150, 330, LIGHT], [330, 420, REM], [1410, 1440, LIGHT]]
+  return { n: 1440, hr: H, stress: S, samples, sleep }
+}
+const settle = (d) => { let e = 50, r; for (let i = 0; i < 6; i++) { r = computeDay(d, P, e); e = r.energy } return r }
+
+test('camminata in piano di circa 1 km', () => {
+  const r = computeDay(walkDay(121), P, 50)
+  assert.ok(r.active > 37 && r.active < 54, 'attive ' + r.active)
+  assert.ok(r.total > 54 && r.total < 71, 'totali ' + r.total)
+})
+test('battito piu alto = piu calorie, ma con tetto', () => {
+  const a = computeDay(walkDay(85), P, 50).active, b = computeDay(walkDay(170), P, 50).active
+  assert.ok(b > a && b <= a * 1.31)
+})
+test('riposo: totali = metabolismo basale', () => {
+  const r = computeDay({ n: 60, hr: Array(60).fill(60), stress: Array(60).fill(15), samples: [], sleep: [] }, P, 50)
+  assert.equal(r.active, 0); assert.ok(Math.abs(r.total - 60 * bmrPerMin(P)) < 1e-6)
+})
+test('stress, battito, sforzo e sonno agitato abbassano energia', () => {
+  const base = settle(synth())
+  assert.ok(settle(synth({ st: 65 })).energy < base.energy)
+  assert.ok(settle(synth({ hr: 90 })).energy < base.energy)
+  assert.ok(settle(synth({ workout: 45 })).energy < base.energy - 5)
+  assert.ok(settle(synth({ sleepSt: 45 })).curve[420] < base.curve[420] - 10)
+})
+test('giornata normale: escursione ampia, nessuna saturazione', () => {
+  const r = settle(synth())
+  assert.ok(r.curve[420] > 70 && r.curve[420] < 97, 'mattino ' + r.curve[420])
+  assert.ok(r.curve[1409] > 5 && r.curve[1409] < 50, 'sera ' + r.curve[1409])
+})
+test('dati mancanti: niente ricarica, niente NaN', () => {
+  const r = computeDay({ n: 600, hr: [], stress: [], samples: [], sleep: [] }, P, 50)
+  assert.ok(r.energy < 50 && r.energy >= 0); assert.equal(r.coverage, 0)
+})
+test('i passi si conservano anche con campioni radi', () => {
+  const s = spreadSteps([[5, 100], [200, 9000], [200, 9050]], Array(200).fill(100), 58, 200)
+  assert.ok(Math.abs(s.reduce((a, b) => a + b, 0) - 9050) < 1e-6)
+})
+test('sonno: entrambe le convenzioni oltre mezzanotte', () => {
+  for (const [s, e, a, b] of [[1410, 420, 1410, 1430], [-30, 420, -30, -10], [1410, 1860, 1410, 1430]]) {
+    const r = normalizeSleep({ startTime: s, endTime: e, totalTime: 440 }, [{ start: a, stop: b, phase: 3 }], 500)
+    assert.deepEqual([r.start, r.end, r.segs[0]], [-30, 420, [-30, -10, 3]])
+  }
+})
+test('sonno di ieri letto dopo mezzanotte: scartato', () => {
+  assert.equal(normalizeSleep({ startTime: 1410, endTime: 420, totalTime: 440 }, [], 5), null)
+})
+test('due sessioni di sonno nello stesso giorno restano entrambe', () => {
+  const a = { start: -30, end: 420 }, b = { start: 1320, end: 1430 }
+  assert.equal(mergeSessions([a], b).length, 2); assert.equal(mergeSessions([a], { start: -30, end: 450 }).length, 1)
+})
+test('stress in entrambi i formati', () => {
+  assert.deepEqual(stressToMinutes([0, 30]), [0, 30])
+  const d = new Date(2026, 0, 1, 0, 2)
+  assert.deepEqual(stressToMinutes([{ second: d / 1000, stress: 40 }]), [0, 0, 40])
+})
+test('notti con gli stessi orari ma fasi diverse hanno identita diversa', () => {
+  const f = (stop) => normalizeSleep({ startTime: -30, endTime: 420, totalTime: 440, score: 80 }, [{ start: 0, stop, phase: 3 }], 500).id
+  assert.notEqual(f(60), f(70)); assert.equal(f(60), f(60))
+})
