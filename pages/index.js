@@ -1,7 +1,7 @@
 import { createWidget, widget, align, text_style, prop } from '@zos/ui'
 import { px } from '@zos/utils'
 import { push } from '@zos/router'
-import { queryPermission, requestPermission } from '@zos/app'
+import { getPackageInfo, queryPermission, requestPermission } from '@zos/app'
 import { set, getAllAlarms, REPEAT_MINUTE } from '@zos/alarm'
 import { record } from '../lib/record'
 import { compute, addRating } from '../lib/model'
@@ -137,6 +137,13 @@ Page({
     // 5. Stato ed esportazione
     text(1160, 20, recording ? GREY : 0xe5604d, recording ? 'Registrazione attiva' : 'Registrazione non attiva')
     text(1190, 20, GREY, 'Battito presente: ' + Math.round(r.coverage * 100) + '%')
+    let version = ''
+    try {
+      version = getPackageInfo().version.name
+    } catch (e) {
+      console.log('versione: ' + e)
+    }
+    if (version) text(1350, 20, GREY, 'Versione ' + version)
     if (!d.profile.complete) text(1220, 20, 0xf2b134, 'Completa il profilo in Zepp')
     createWidget(widget.BUTTON, {
       x: px(113),
@@ -151,6 +158,6 @@ Page({
       text: 'Esporta QR',
       click_func: () => push({ url: 'pages/export' }),
     })
-    rect(0, 1326, W, 110, 0x000000)
+    rect(0, 1390, W, 60, 0x000000)
   },
 })

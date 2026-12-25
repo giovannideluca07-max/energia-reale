@@ -1,7 +1,7 @@
 // Prepara la cartella site/ con il pacchetto per l'orologio e la pagina di installazione.
 // Uso: node scripts/site.mjs <host/percorso pubblico, senza https://>
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
@@ -66,13 +66,16 @@ function qrPng(q, cell, margin) {
 
 rmSync('site', { recursive: true, force: true })
 mkdirSync('site')
-const file = `energia-reale-${version.name}.zpk`
+// Indirizzo fisso: il codice salvato sul telefono vale per tutte le versioni.
+const file = 'energia-reale.zpk'
 previewPackage(execFileSync('unzip', ['-p', zab, zpks[0].name], { maxBuffer: 1 << 26 }), 'site/' + file)
+// i codici distribuiti prima dell'indirizzo fisso
+for (const v of ['1.1.2', '1.1.3']) copyFileSync('site/' + file, `site/energia-reale-${v}.zpk`)
 const url = `zpkd1://${base}/${file}`
 const q = qrcode(0, 'M')
 q.addData(url)
 q.make()
-const png = `energia-reale-${version.name}.png`
+const png = 'energia-reale.png'
 writeFileSync('site/' + png, qrPng(q, 16, 4))
 writeFileSync(
   'site/index.html',
@@ -84,10 +87,10 @@ h1{font-size:1.6rem;margin:0}p{color:#b4bdb8;margin:.25rem 0 0}a.b{display:block
 img{display:block;width:100%;max-width:16rem;height:auto;margin:1.5rem auto;border-radius:12px}li{margin:.5rem 0}ol{padding-left:1.4rem}
 </style></head><body><h1>Energia Reale</h1><p>Versione ${version.name}, Amazfit T-Rex 3 Pro 44 mm</p>
 <a class="b" href="${png}" download="${png}">Salva il codice</a>
-<ol><li>Salva il codice, oppure fai uno screenshot di questa pagina.</li>
+<ol><li>Salva il codice la prima volta: resta valido per tutti gli aggiornamenti.</li>
 <li>In Zepp apri il tuo orologio, poi Modalità sviluppatore e Scansiona.</li>
 <li>Nella schermata della fotocamera apri la galleria e scegli l'immagine.</li></ol>
-<img src="${png}" alt="Codice QR per installare la versione ${version.name}" width="256" height="256"></body></html>
+<img src="${png}" alt="Codice QR per installare l'app" width="256" height="256"></body></html>
 `
 )
 console.log(url)
