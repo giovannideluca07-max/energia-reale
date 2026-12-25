@@ -41,35 +41,58 @@ function appVersion() {
   }
 }
 
+// La doc chiama il campo `file`, l'esempio ufficiale funzionante `url`: li passa entrambi.
+const target = (complete_func) => ({ file: SERVICE, url: SERVICE, param: 'action=start', complete_func })
+
+// Esiti dell'avvio, mostrati in fondo alla pagina.
+const diag = { P: '-', S: '-', R: '-', C: '-' }
+
 function launch(version, done) {
-  const code = start({
-    file: SERVICE,
-    complete_func: (info) => {
-      if (info.result) writeJson('servizio', { version, at: Date.now() }, false)
-      done(info.result ? 'avviata ora' : 'non partita')
-    },
-  })
-  if (code) done('errore ' + code)
+  const code = start(
+    target((info) => {
+      diag.C = '' + (info && info.result)
+      if (info && info.result) writeJson('servizio', { version, at: Date.now() }, false)
+      done()
+    })
+  )
+  diag.R = '' + code
+  done()
 }
 
-// Avvia il servizio se non e' gia' attivo; dopo un aggiornamento lo riavvia con il codice nuovo.
-function startRecorder(done) {
+// Avvia il servizio se non e' attivo; lo riavvia dopo un aggiornamento o se non registra piu'.
+function startRecorder(healthy, done) {
   getAllAlarms().forEach((id) => cancel(id)) // sveglie delle versioni fino alla 1.1.4
   const version = appVersion()
-  const running = getAllAppServices().some((f) => f.indexOf('recorder') >= 0)
+  const list = getAllAppServices() || []
+  diag.S = '' + list.length
+  const running = list.some((f) => ('' + f).indexOf('recorder') >= 0)
   const info = readJson('servizio')
-  if (running && info && info.version === version) return
-  if (running) stop({ file: SERVICE, complete_func: () => launch(version, done) })
+  const recent = info && Date.now() - info.at < 20 * 60000
+  if (running && info && info.version === version && (healthy || recent)) return done()
+  if (running) stop(target(() => launch(version, done)))
   else launch(version, done)
 }
 
-function askAndStart(done) {
+function askAndStart(healthy, done) {
   const permissions = ['device:os.bg_service']
-  if (queryPermission({ permissions })[0] === 2) return startRecorder(done)
+  const p = queryPermission({ permissions })
+  diag.P = '' + (p && p[0])
+  if (p && p[0] === 2) return startRecorder(healthy, done)
   requestPermission({
     permissions,
-    callback: (r) => (r[0] === 2 ? startRecorder(done) : done('permesso negato')),
+    callback: (r) => {
+      diag.P += '>' + (r && r[0])
+      if (r && r[0] === 2) startRecorder(healthy, done)
+      else done()
+    },
   })
+  done()
+}
+
+function diagText() {
+  const v = readJson('svc')
+  const seen = v ? ' V' + clock(v.m) + (v.err ? ' ' + v.err : '') : ' V-'
+  return 'P' + diag.P + ' S' + diag.S + ' R' + diag.R + ' C' + diag.C + seen
 }
 
 const clock = (m) => Math.floor(m / 60) + ':' + (m % 60 < 10 ? '0' : '') + (m % 60)
@@ -85,10 +108,8 @@ function recorderStatus(d) {
 
 Page({
   build() {
-    let note = ''
-    const done = (t) => {
-      note = 'Registrazione: ' + t
-      if (this.status) this.status.setProperty(prop.TEXT, note)
+    const done = () => {
+      if (this.diag) this.diag.setProperty(prop.TEXT, diagText())
     }
     let today = null
     try {
@@ -105,10 +126,11 @@ Page({
     }
     this.draw(today)
     try {
-      askAndStart(done)
+      askAndStart(recorderStatus(today).ok && !!today.s.bg, done)
     } catch (e) {
       console.log('avvio registratore: ' + e)
-      done('' + e)
+      diag.R = '' + e
+      done()
     }
     prune(keyBefore(today.key, 30))
   },
@@ -175,9 +197,10 @@ Page({
 
     // 5. Stato ed esportazione
     const status = recorderStatus(d)
-    this.status = text(1160, 20, status.ok ? GREY : 0xe5604d, status.text)
+    text(1160, 20, status.ok ? GREY : 0xe5604d, status.text)
     text(1190, 20, GREY, 'Battito presente: ' + Math.round(r.coverage * 100) + '%')
     const version = appVersion()
+    this.diag = text(1385, 18, GREY, diagText())
     if (version) text(1350, 20, GREY, 'Versione ' + version)
     if (!d.profile.complete) text(1220, 20, 0xf2b134, 'Completa il profilo in Zepp')
     createWidget(widget.BUTTON, {
@@ -193,6 +216,6 @@ Page({
       text: 'Esporta QR',
       click_func: () => push({ url: 'pages/export' }),
     })
-    rect(0, 1390, W, 60, 0x000000)
+    rect(0, 1420, W, 90, 0x000000)
   },
 })
