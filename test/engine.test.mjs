@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { computeDay, bmrPerMin, spreadSteps, DEEP, LIGHT, REM } from '../lib/engine.js'
-import { normalizeSleep, mergeSessions, stressToMinutes } from '../lib/normalize.js'
+import { normalizeSleep, mergeSessions, stressToMinutes, heightCm } from '../lib/normalize.js'
 
 export const P = { weight: 73, height: 180, age: 35, male: true, rest: 58, max: 183, vo2max: 42 }
 const walkDay = (hr) => ({ n: 14, hr: Array(14).fill(hr), stress: [], samples: [[14, 1432, 101, 0]], sleep: [] })
@@ -77,4 +77,7 @@ test('stress in entrambi i formati', () => {
 test('notti con gli stessi orari ma fasi diverse hanno identita diversa', () => {
   const f = (stop) => normalizeSleep({ startTime: -30, endTime: 420, totalTime: 440, score: 80 }, [{ start: 0, stop, phase: 3 }], 500).id
   assert.notEqual(f(60), f(70)); assert.equal(f(60), f(60))
+})
+test('altezza in metri o centimetri', () => {
+  assert.equal(heightCm(1.8), 180); assert.equal(heightCm(180), 180); assert.equal(heightCm(0), 0)
 })

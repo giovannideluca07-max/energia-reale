@@ -5,7 +5,7 @@ App per Amazfit T-Rex 3 Pro (44 mm) che ricalcola energia (0-100) e calorie da b
 ## Installazione
 1. In Zepp: Profilo > Impostazioni > Informazioni, tocca 7 volte l'icona Zepp per attivare la modalità sviluppatore.
 2. Apri https://giovannideluca07-max.github.io/energia-reale/ sul telefono e salva il codice. In Zepp: Modalità sviluppatore > Scansiona, poi scegli l'immagine dalla galleria.
-3. Apri "Energia Reale" sull'orologio e accetta i permessi. In fondo deve comparire "Registrazione attiva".
+3. Apri "Energia Reale" sull'orologio e accetta i permessi. Riapri l'app dopo 15 minuti: in fondo deve comparire il numero di registrazioni.
 
 Ogni push su `main` esegue le prove, compila e aggiorna la pagina (`.github/workflows/pubblica.yml`). In alternativa, da computer con Node.js: `npm install -g @zeppos/zeus-cli`, `zeus login`, `zeus preview`.
 

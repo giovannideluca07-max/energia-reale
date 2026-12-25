@@ -2,10 +2,11 @@ import { createWidget, widget, align, text_style, prop } from '@zos/ui'
 import { px } from '@zos/utils'
 import { push } from '@zos/router'
 import { getPackageInfo, queryPermission, requestPermission } from '@zos/app'
-import { set, getAllAlarms, REPEAT_MINUTE } from '@zos/alarm'
+import { getAllAlarms, cancel } from '@zos/alarm'
+import { start, stop, getAllAppServices } from '@zos/app-service'
 import { record } from '../lib/record'
 import { compute, addRating } from '../lib/model'
-import { dayKey, keyBefore, prune } from '../lib/store'
+import { dayKey, keyBefore, prune, readJson, writeJson } from '../lib/store'
 
 const W = 466
 const GREY = 0x9a9a9a
@@ -30,32 +31,64 @@ function rect(x, y, w, h, color, radius) {
   createWidget(widget.FILL_RECT, { x: px(x), y: px(y), w: px(w), h: px(h), radius: px(radius || 0), color })
 }
 
-function startRecorder() {
-  if (getAllAlarms().length) return true
-  const id = set({
-    url: 'app-service/recorder',
-    time: Math.floor(Date.now() / 1000) + 60,
-    repeat_type: REPEAT_MINUTE,
-    repeat_period: 5,
-    repeat_duration: 1,
-    store: true,
-  })
-  return id !== 0
+const SERVICE = 'app-service/recorder'
+
+function appVersion() {
+  try {
+    return getPackageInfo().version.name
+  } catch (e) {
+    return ''
+  }
 }
 
-function askBackground() {
+function launch(version, done) {
+  const code = start({
+    file: SERVICE,
+    complete_func: (info) => {
+      if (info.result) writeJson('servizio', { version, at: Date.now() }, false)
+      done(info.result ? 'avviata ora' : 'non partita')
+    },
+  })
+  if (code) done('errore ' + code)
+}
+
+// Avvia il servizio se non e' gia' attivo; dopo un aggiornamento lo riavvia con il codice nuovo.
+function startRecorder(done) {
+  getAllAlarms().forEach((id) => cancel(id)) // sveglie delle versioni fino alla 1.1.4
+  const version = appVersion()
+  const running = getAllAppServices().some((f) => f.indexOf('recorder') >= 0)
+  const info = readJson('servizio')
+  if (running && info && info.version === version) return
+  if (running) stop({ file: SERVICE, complete_func: () => launch(version, done) })
+  else launch(version, done)
+}
+
+function askAndStart(done) {
   const permissions = ['device:os.bg_service']
-  if (queryPermission({ permissions })[0] !== 2) requestPermission({ permissions, callback() {} })
+  if (queryPermission({ permissions })[0] === 2) return startRecorder(done)
+  requestPermission({
+    permissions,
+    callback: (r) => (r[0] === 2 ? startRecorder(done) : done('permesso negato')),
+  })
+}
+
+const clock = (m) => Math.floor(m / 60) + ':' + (m % 60 < 10 ? '0' : '') + (m % 60)
+
+// Stato basato sulle registrazioni avvenute davvero, non su quelle programmate.
+function recorderStatus(d) {
+  const { s, n } = d
+  if (s.bg) return { ok: n - s.bgLast <= 60, text: s.bg + ' registrazioni, ultima ' + clock(s.bgLast) }
+  const info = readJson('servizio')
+  const waiting = !info || Date.now() - info.at < 20 * 60000 || n < 20
+  return { ok: waiting, text: waiting ? 'Registrazione in avvio' : 'Registrazione non funziona' }
 }
 
 Page({
   build() {
-    let recording = false
-    try {
-      askBackground()
-      recording = startRecorder()
-    } catch (e) {
-      console.log('avvio registratore: ' + e)
+    let note = ''
+    const done = (t) => {
+      note = 'Registrazione: ' + t
+      if (this.status) this.status.setProperty(prop.TEXT, note)
     }
     let today = null
     try {
@@ -70,11 +103,17 @@ Page({
       text(245, 22, GREY, 'Controlla i permessi dell\'app')
       return
     }
-    this.draw(today, recording)
+    this.draw(today)
+    try {
+      askAndStart(done)
+    } catch (e) {
+      console.log('avvio registratore: ' + e)
+      done('' + e)
+    }
     prune(keyBefore(today.key, 30))
   },
 
-  draw(d, recording) {
+  draw(d) {
     const { r, n } = d
     const e = Math.round(r.energy)
     const c = colorOf(e)
@@ -135,14 +174,10 @@ Page({
       })
 
     // 5. Stato ed esportazione
-    text(1160, 20, recording ? GREY : 0xe5604d, recording ? 'Registrazione attiva' : 'Registrazione non attiva')
+    const status = recorderStatus(d)
+    this.status = text(1160, 20, status.ok ? GREY : 0xe5604d, status.text)
     text(1190, 20, GREY, 'Battito presente: ' + Math.round(r.coverage * 100) + '%')
-    let version = ''
-    try {
-      version = getPackageInfo().version.name
-    } catch (e) {
-      console.log('versione: ' + e)
-    }
+    const version = appVersion()
     if (version) text(1350, 20, GREY, 'Versione ' + version)
     if (!d.profile.complete) text(1220, 20, 0xf2b134, 'Completa il profilo in Zepp')
     createWidget(widget.BUTTON, {
