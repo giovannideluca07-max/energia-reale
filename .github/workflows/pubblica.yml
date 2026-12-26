@@ -32,7 +32,7 @@ jobs:
           node-version: 22
       - run: npm test
       - name: Versione
-        run: node -e "const f=require('fs'),a=JSON.parse(f.readFileSync('app.json'));const n=+process.env.GITHUB_RUN_NUMBER;a.app.version={code:n+2,name:'1.1.'+n};f.writeFileSync('app.json',JSON.stringify(a,null,2))"
+        run: node -e "const f=require('fs'),a=JSON.parse(f.readFileSync('app.json'));const n=+process.env.GITHUB_RUN_NUMBER;a.app.version={code:n+2,name:'1.1.'+n};f.writeFileSync('app.json',JSON.stringify(a,null,2));f.writeFileSync('lib/version.js','export const VERSION = '+JSON.stringify(a.app.version.name)+String.fromCharCode(10))"
       - name: Compila
         run: |
           npm install -g @zeppos/zeus-cli@1.10.3

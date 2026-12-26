@@ -81,3 +81,8 @@ test('notti con gli stessi orari ma fasi diverse hanno identita diversa', () => 
 test('altezza in metri o centimetri', () => {
   assert.equal(heightCm(1.8), 180); assert.equal(heightCm(180), 180); assert.equal(heightCm(0), 0)
 })
+test('stress: scarto veloce uguale al calcolo per data', () => {
+  const t0 = new Date(2026, 5, 10) / 1000
+  const r = stressToMinutes([5, 700, 1439].map((m) => ({ second: t0 + m * 60 + 20, stress: 10 + (m % 7) })))
+  assert.deepEqual([r[5], r[700], r[1439], r.length], [15, 10, 14, 1440])
+})

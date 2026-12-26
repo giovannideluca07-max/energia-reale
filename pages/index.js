@@ -1,11 +1,12 @@
-import { createWidget, widget, align, text_style, prop } from '@zos/ui'
+import { createWidget, deleteWidget, widget, align, text_style, prop } from '@zos/ui'
 import { px } from '@zos/utils'
 import { push } from '@zos/router'
-import { getPackageInfo, queryPermission, requestPermission } from '@zos/app'
+import { queryPermission, requestPermission } from '@zos/app'
 import { getAllAlarms, cancel } from '@zos/alarm'
 import { start, stop, getAllAppServices } from '@zos/app-service'
+import { VERSION } from '../lib/version'
 import { record } from '../lib/record'
-import { compute, addRating } from '../lib/model'
+import { computeToday, addRating } from '../lib/model'
 import { dayKey, keyBefore, prune, readJson, writeJson } from '../lib/store'
 
 const W = 466
@@ -33,14 +34,6 @@ function rect(x, y, w, h, color, radius) {
 
 const SERVICE = 'app-service/recorder'
 
-function appVersion() {
-  try {
-    return getPackageInfo().version.name
-  } catch (e) {
-    return ''
-  }
-}
-
 // La doc chiama il campo `file`, l'esempio ufficiale funzionante `url`: li passa entrambi.
 const target = (complete_func) => ({ file: SERVICE, url: SERVICE, param: 'action=start', complete_func })
 
@@ -62,7 +55,7 @@ function launch(version, done) {
 // Avvia il servizio se non e' attivo; lo riavvia dopo un aggiornamento o se non registra piu'.
 function startRecorder(healthy, done) {
   getAllAlarms().forEach((id) => cancel(id)) // sveglie delle versioni fino alla 1.1.4
-  const version = appVersion()
+  const version = VERSION
   const list = getAllAppServices() || []
   diag.S = '' + list.length
   const running = list.some((f) => ('' + f).indexOf('recorder') >= 0)
@@ -106,50 +99,89 @@ function recorderStatus(d) {
   return { ok: waiting, text: waiting ? 'Registrazione in avvio' : 'Registrazione non funziona' }
 }
 
+// L'apertura e' divisa in passi: prima l'ultimo valore noto, poi letture, calcolo e resto della pagina.
 Page({
   build() {
-    const done = () => {
-      if (this.diag) this.diag.setProperty(prop.TEXT, diagText())
-    }
-    let today = null
-    try {
-      record()
-      const days = compute(2)
-      today = days[days.length - 1]
-    } catch (e) {
-      console.log('calcolo: ' + e)
-    }
-    if (!today || today.key !== dayKey(new Date())) {
-      text(200, 28, 0xffffff, 'Nessun dato leggibile')
-      text(245, 22, GREY, 'Controlla i permessi dell\'app')
-      return
-    }
-    this.draw(today)
-    try {
-      askAndStart(recorderStatus(today).ok && !!today.s.bg, done)
-    } catch (e) {
-      console.log('avvio registratore: ' + e)
-      diag.R = '' + e
-      done()
-    }
-    prune(keyBefore(today.key, 30))
+    this.gauge = []
+    this.open = true
+    const seen = readJson('vista')
+    const known = seen && seen.key === dayKey(new Date())
+    if (known) this.drawGauge(seen, 'aggiorno...')
+    else this.drawGauge(null, 'leggo i dati...')
+    this.steps([() => this.load(known)])
   },
 
-  draw(d) {
-    const { r, n } = d
-    const e = Math.round(r.energy)
-    const c = colorOf(e)
+  onDestroy() {
+    this.open = false
+  },
 
-    // 1. Energia
+  steps(list) {
+    const next = () => {
+      if (!this.open || !list.length) return
+      setTimeout(() => {
+        if (!this.open) return
+        try {
+          list.shift()()
+        } catch (e) {
+          console.log('pagina: ' + e)
+          diag.R = '' + e
+          if (this.diag) this.diag.setProperty(prop.TEXT, diagText())
+        }
+        next()
+      }, 20)
+    }
+    next()
+  },
+
+  load(known) {
+    let d = null
+    this.steps([
+      () => record(),
+      () => {
+        d = computeToday()
+      },
+      () => {
+        if (!d) {
+          if (!known) this.drawGauge(null, 'nessun dato: controlla i permessi')
+          return
+        }
+        const { energy, charged, drained } = d.r
+        const view = { key: d.key, energy, charged, drained }
+        this.drawGauge(view)
+        this.steps([
+          () => this.drawChart(d),
+          () => this.drawCalories(d),
+          () => this.drawRating(d),
+          () => this.drawStatus(d),
+          () => {
+            askAndStart(recorderStatus(d).ok && !!d.s.bg, () => {
+              if (this.diag) this.diag.setProperty(prop.TEXT, diagText())
+            })
+          },
+          () => {
+            writeJson('vista', view, false)
+            prune(keyBefore(d.key, 30))
+          },
+        ])
+      },
+    ])
+  },
+
+  // v: valori da mostrare, null se non ancora noti
+  drawGauge(v, note) {
+    this.gauge.forEach((w) => deleteWidget(w))
+    const e = v ? Math.round(v.energy) : 0
     const arc = { x: px(33), y: px(33), w: px(400), h: px(400), radius: px(200), line_width: px(18) }
-    createWidget(widget.ARC, Object.assign({ start_angle: 135, end_angle: 405, color: 0x2a2a2a }, arc))
-    if (e > 0)
-      createWidget(widget.ARC, Object.assign({ start_angle: 135, end_angle: 135 + 2.7 * e, color: c }, arc))
-    text(98, 26, GREY, 'Energia')
-    text(130, 120, 0xffffff, '' + e)
-    text(300, 24, 0xffffff, '+' + Math.round(r.charged) + '   −' + Math.round(r.drained))
-    text(334, 20, GREY, 'ricarica e consumo di oggi', 110, 246)
+    const ring = (end, color) =>
+      createWidget(widget.ARC, Object.assign({ start_angle: 135, end_angle: end, color }, arc))
+    this.gauge = [ring(405, 0x2a2a2a)]
+    if (e > 0) this.gauge.push(ring(135 + 2.7 * e, colorOf(e)))
+    this.gauge.push(text(98, 26, GREY, 'Energia'), text(130, 120, 0xffffff, v ? '' + e : '--'))
+    if (v) this.gauge.push(text(300, 24, 0xffffff, '+' + Math.round(v.charged) + '   −' + Math.round(v.drained)))
+    this.gauge.push(text(334, 20, GREY, note || 'ricarica e consumo di oggi', 110, 246))
+  },
 
+  drawChart({ r, n }) {
     // 2. Andamento, una barra ogni 30 minuti
     text(470, 26, 0xffffff, 'Andamento di oggi')
     const x0 = 53
@@ -161,7 +193,9 @@ Page({
       rect(x0 + b * 7.5, y0 - h, 5, h, colorOf(v), 2)
     }
     for (let i = 0; i < 5; i++) text(668, 18, GREY, '' + i * 6, x0 - 20 + i * 90, 40)
+  },
 
+  drawCalories({ r }) {
     // 3. Calorie
     text(730, 26, 0xffffff, 'Calorie')
     text(774, 48, 0xffffff, '' + Math.round(r.active), 43, 190)
@@ -170,7 +204,9 @@ Page({
     text(838, 20, GREY, 'totali', 233, 190)
     text(880, 22, GREY, 'Zepp segna ' + r.zepp)
     text(912, 22, GREY, r.steps + ' passi')
+  },
 
+  drawRating({ r }) {
     // 4. Come ti senti: serve a calibrare
     text(980, 26, 0xffffff, 'Quanta energia senti?')
     const note = text(1100, 20, GREY, '1 = esausto, 5 = al massimo')
@@ -194,14 +230,16 @@ Page({
           note.setProperty(prop.TEXT, 'Salvato: ' + i)
         },
       })
+  },
 
+  drawStatus(d) {
+    const { r } = d
     // 5. Stato ed esportazione
     const status = recorderStatus(d)
     text(1160, 20, status.ok ? GREY : 0xe5604d, status.text)
     text(1190, 20, GREY, 'Battito presente: ' + Math.round(r.coverage * 100) + '%')
-    const version = appVersion()
     this.diag = text(1385, 18, GREY, diagText())
-    if (version) text(1350, 20, GREY, 'Versione ' + version)
+    text(1350, 20, GREY, 'Versione ' + VERSION)
     if (!d.profile.complete) text(1220, 20, 0xf2b134, 'Completa il profilo in Zepp')
     createWidget(widget.BUTTON, {
       x: px(113),
