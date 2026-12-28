@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { computeDay, bmrPerMin, spreadSteps, DEEP, LIGHT, REM } from '../lib/engine.js'
-import { normalizeSleep, mergeSessions, stressToMinutes, heightCm } from '../lib/normalize.js'
+import { normalizeSleep, mergeSessions, stressToMinutes, heightCm, workoutsToday, mergeSamples } from '../lib/normalize.js'
 
 export const P = { weight: 73, height: 180, age: 35, male: true, rest: 58, max: 183, vo2max: 42 }
 const walkDay = (hr) => ({ n: 14, hr: Array(14).fill(hr), stress: [], samples: [[14, 1432, 101, 0]], sleep: [] })
@@ -46,7 +46,7 @@ test('stress, battito, sforzo e sonno agitato abbassano energia', () => {
 test('giornata normale: escursione ampia, nessuna saturazione', () => {
   const r = settle(synth())
   assert.ok(r.curve[420] > 70 && r.curve[420] < 97, 'mattino ' + r.curve[420])
-  assert.ok(r.curve[1409] > 5 && r.curve[1409] < 50, 'sera ' + r.curve[1409])
+  assert.ok(r.curve[1409] > 5 && r.curve[1409] < 55, 'sera ' + r.curve[1409])
 })
 test('dati mancanti: niente ricarica, niente NaN', () => {
   const r = computeDay({ n: 600, hr: [], stress: [], samples: [], sleep: [] }, P, 50)
@@ -85,4 +85,20 @@ test('stress: scarto veloce uguale al calcolo per data', () => {
   const t0 = new Date(2026, 5, 10) / 1000
   const r = stressToMinutes([5, 700, 1439].map((m) => ({ second: t0 + m * 60 + 20, stress: 10 + (m % 7) })))
   assert.deepEqual([r[5], r[700], r[1439], r.length], [15, 10, 14, 1440])
+})
+test('battito alto da seduti: niente calorie attive, ma in allenamento si', () => {
+  const d = { n: 60, hr: Array(60).fill(108), stress: Array(60).fill(80), samples: [], sleep: [] }
+  assert.equal(computeDay(d, P, 80).active, 0)
+  assert.ok(computeDay({ ...d, workouts: [[0, 60]] }, P, 80).active > 100)
+})
+test('allenamenti di oggi, secondi o millisecondi', () => {
+  assert.deepEqual(workoutsToday([{ startTime: 3600, duration: 600 }, { startTime: -50, duration: 60 }], 0, 200), [[60, 70]])
+  assert.deepEqual(workoutsToday([{ startTime: 1.8e12 + 6e5, duration: 60 }], 1.8e9, 200), [[10, 11]])
+})
+test('campioni da piu file: ordinati e senza doppioni', () => {
+  assert.deepEqual(mergeSamples([[[5, 1], [10, 2]], [[7, 1], [10, 3]]]), [[5, 1], [7, 1], [10, 3]])
+})
+test('giornata tesa da seduti: sera bassa ma non a zero per ore', () => {
+  const r = settle(synth({ st: 70, hr: 90, sleepSt: 18, sleepHr: 61 }))
+  assert.ok(r.curve[1409] > 5 && r.curve[1409] < 35, 'sera ' + r.curve[1409])
 })
