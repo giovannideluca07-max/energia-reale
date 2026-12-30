@@ -4,9 +4,10 @@ import { push } from '@zos/router'
 import { queryPermission, requestPermission } from '@zos/app'
 import { getAllAlarms, cancel } from '@zos/alarm'
 import { start, stop, getAllAppServices } from '@zos/app-service'
+import { BasePage } from '@zeppos/zml/base-page'
 import { VERSION } from '../lib/version'
 import { record } from '../lib/record'
-import { computeToday, addRating } from '../lib/model'
+import { compute, computeToday, addRating, daysToSend, exportDay, markSent } from '../lib/model'
 import { dayKey, keyBefore, prune, readJson, writeJson } from '../lib/store'
 
 const W = 466
@@ -100,7 +101,7 @@ function recorderStatus(d) {
 }
 
 // L'apertura e' divisa in passi: prima l'ultimo valore noto, poi letture, calcolo e resto della pagina.
-Page({
+Page(BasePage({
   build() {
     this.gauge = []
     this.open = true
@@ -162,9 +163,46 @@ Page({
             writeJson('vista', view, false)
             prune(keyBefore(d.key, 30))
           },
+          () => {
+            const text = exportDay(d)
+            d = null // libera memoria prima dell'invio
+            this.sendDays(text, view.key)
+          },
         ])
       },
     ])
+  },
+
+  // Manda al telefono oggi e poi, uno alla volta, i giorni che mancano.
+  sendDays(text, key) {
+    const say = (t) => this.open && this.phone && this.phone.setProperty(prop.TEXT, 'Telefono: ' + t)
+    const send = (key, text) => this.request({ method: 'giorno', params: { key, text } }, { timeout: 15000 })
+    const left = daysToSend()
+    const next = () => {
+      if (!this.open) return
+      if (!left.length) return say('aggiornato')
+      const ago = left.shift()
+      setTimeout(() => {
+        if (!this.open) return
+        try {
+          const day = compute(ago, ago)
+          if (!day) return next()
+          const k = day.key
+          send(k, exportDay(day)).then(() => {
+            markSent(k, ago)
+            next()
+          }, fail)
+        } catch (e) {
+          fail(e)
+        }
+      }, 200)
+    }
+    const fail = (e) => {
+      console.log('invio: ' + e)
+      say('non collegato, riprovo alla prossima apertura')
+    }
+    say('invio...')
+    send(key, text).then(next, fail)
   },
 
   // v: valori da mostrare, null se non ancora noti
@@ -210,6 +248,7 @@ Page({
     // 4. Come ti senti: serve a calibrare
     text(980, 26, 0xffffff, 'Quanta energia senti?')
     const note = text(1100, 20, GREY, '1 = esausto, 5 = al massimo')
+    const energy = r.energy
     let sent = false
     for (let i = 1; i <= 5; i++)
       createWidget(widget.BUTTON, {
@@ -226,10 +265,21 @@ Page({
         click_func: () => {
           if (sent) return
           sent = true
-          addRating(i, r.energy)
+          addRating(i, energy)
           note.setProperty(prop.TEXT, 'Salvato: ' + i)
+          setTimeout(() => this.open && this.resend(), 100)
         },
       })
+  },
+
+  // Dopo un voto: rimanda oggi, che ora lo contiene.
+  resend() {
+    try {
+      const d = compute(0)
+      if (d) this.sendDays(exportDay(d), d.key)
+    } catch (e) {
+      console.log('invio: ' + e)
+    }
   },
 
   drawStatus(d) {
@@ -238,8 +288,9 @@ Page({
     const status = recorderStatus(d)
     text(1160, 20, status.ok ? GREY : 0xe5604d, status.text)
     text(1190, 20, GREY, 'Battito presente: ' + Math.round(r.coverage * 100) + '%')
-    this.diag = text(1385, 18, GREY, diagText())
-    text(1350, 20, GREY, 'Versione ' + VERSION)
+    this.phone = text(1332, 20, GREY, 'Telefono: in attesa')
+    this.diag = text(1394, 18, GREY, diagText())
+    text(1362, 20, GREY, 'Versione ' + VERSION)
     if (!d.profile.complete) text(1220, 20, 0xf2b134, 'Completa il profilo in Zepp')
     createWidget(widget.BUTTON, {
       x: px(113),
@@ -254,6 +305,6 @@ Page({
       text: 'Esporta QR',
       click_func: () => push({ url: 'pages/export' }),
     })
-    rect(0, 1420, W, 90, 0x000000)
+    rect(0, 1426, W, 90, 0x000000)
   },
-})
+}))

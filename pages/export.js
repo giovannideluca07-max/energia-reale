@@ -40,7 +40,8 @@ Page({
           f()
         } catch (e) {
           console.log('esportazione: ' + e)
-          label(250, 'Errore: ' + e)
+          // il motore lancia null quando finisce la memoria
+          label(250, e === null ? 'Memoria piena: riapri l\'app' : 'Errore: ' + e)
         }
       }, 30)
 
@@ -57,10 +58,8 @@ Page({
       fill(0, 0, box, box, 0xffffff)
       let i = 0
       const step = () => {
-        for (const end = Math.min(i + CHUNK, rects.length); i < end; i++) {
-          const [x, y, w, h] = rects[i]
-          fill(o + x * m, o + y * m, w * m, h * m, 0x000000)
-        }
+        for (const end = Math.min(i + CHUNK * 4, rects.length); i < end; i += 4)
+          fill(o + rects[i] * m, o + rects[i + 1] * m, rects[i + 2] * m, rects[i + 3] * m, 0x000000)
         if (i < rects.length) later(id, step)
         else controls()
       }
@@ -89,15 +88,17 @@ Page({
       shown = []
       label(216, 'Preparo il codice...')
       later(id, () => {
-        const d = compute(ago, ago)[0]
+        const d = compute(ago, ago)
         if (!d) {
           label(250, 'Nessun dato')
           return controls()
         }
         const text = exportDay(d)
+        const title = d.key.slice(6) + '/' + d.key.slice(4, 6)
+        // da qui servono solo due testi: i dati del giorno si liberano
         later(id, () => {
           const code = qrRects(text)
-          label(30, d.key.slice(6) + '/' + d.key.slice(4, 6))
+          label(30, title)
           later(id, () => drawCode(id, code))
         })
       })

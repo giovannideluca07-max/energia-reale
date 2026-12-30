@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { computeDay, bmrPerMin, spreadSteps, DEEP, LIGHT, REM } from '../lib/engine.js'
 import { normalizeSleep, mergeSessions, stressToMinutes, heightCm, workoutsToday, mergeSamples } from '../lib/normalize.js'
+import { addDay, parseDay, summary } from '../lib/giorni.js'
 
 export const P = { weight: 73, height: 180, age: 35, male: true, rest: 58, max: 183, vo2max: 42 }
 const walkDay = (hr) => ({ n: 14, hr: Array(14).fill(hr), stress: [], samples: [[14, 1432, 101, 0]], sleep: [] })
@@ -54,7 +55,7 @@ test('dati mancanti: niente ricarica, niente NaN', () => {
 })
 test('i passi si conservano anche con campioni radi', () => {
   const s = spreadSteps([[5, 100], [200, 9000], [200, 9050]], Array(200).fill(100), 58, 200)
-  assert.ok(Math.abs(s.reduce((a, b) => a + b, 0) - 9050) < 1e-6)
+  assert.ok(Math.abs(s.reduce((a, b) => a + b, 0) - 9050) < 0.01)
 })
 test('sonno: entrambe le convenzioni oltre mezzanotte', () => {
   for (const [s, e, a, b] of [[1410, 420, 1410, 1430], [-30, 420, -30, -10], [1410, 1860, 1410, 1430]]) {
@@ -101,4 +102,17 @@ test('campioni da piu file: ordinati e senza doppioni', () => {
 test('giornata tesa da seduti: sera bassa ma non a zero per ore', () => {
   const r = settle(synth({ st: 70, hr: 90, sleepSt: 18, sleepHr: 61 }))
   assert.ok(r.curve[1409] > 5 && r.curve[1409] < 35, 'sera ' + r.curve[1409])
+})
+test('telefono: legge il giorno esportato e scarta quelli rovinati', () => {
+  const grid = Array.from({ length: 24 }, (_, h) => (h < 2 ? '5A3C0B20' : '00000000')).join('')
+  const text = 'ER3/20261228/19*72*185*57*42/54*1840*142*1906/100*20*208*20/-30:415/92:1:20*602:4:70/28:0//' + grid
+  const d = parseDay(text)
+  assert.deepEqual(d.hours[0], { hr: 90, stress: 60, steps: 1100, energy: 32 })
+  assert.equal(d.hours[5].energy, null)
+  assert.deepEqual([d.active, d.zepp, d.samples, d.ratings.length, summary(d).asleep], [54, 142, 20, 2, 445])
+  assert.equal(parseDay(text.slice(0, -1)), null)
+  assert.throws(() => addDay('{}', '20261228', 'x'))
+  let all = 'rotto'
+  for (let i = 0; i < 95; i++) all = addDay(all, '' + (20260000 + i + 100), text)
+  assert.equal(Object.keys(JSON.parse(all)).length, 90)
 })

@@ -29,7 +29,9 @@
     "trex3pro": {
       "module": {
         "page": { "pages": ["pages/index", "pages/export"] },
-        "app-service": { "services": ["app-service/recorder"] }
+        "app-service": { "services": ["app-service/recorder"] },
+        "app-side": { "path": "app-side/index" },
+        "setting": { "path": "setting/index" }
       },
       "platforms": [
         { "name": "T-Rex 3 Pro 44mm", "deviceSource": 10682624 },
