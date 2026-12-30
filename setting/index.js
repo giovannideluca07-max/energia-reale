@@ -16,10 +16,11 @@ const clock = (m) => {
   const t = (m + 1440) % 1440
   return Math.floor(t / 60) + ':' + two(t % 60)
 }
+const slot = (h) => h + '–' + (h + 1)
 const span = (m) => (m ? Math.floor(m / 60) + 'h ' + two(m % 60) : '–')
 const show = (v) => (v === null || v === undefined ? '–' : '' + v)
 
-const box = (style, children) => View({ style }, children)
+const box = (style, children, onClick) => View(onClick ? { style, onClick } : { style }, children)
 const line = (text, style) =>
   View({ style: Object.assign({ color: INK, fontSize: '15px', lineHeight: '22px' }, style) }, [Text({}, [text])])
 const row = (children, style) => box(Object.assign({ display: 'flex', flexDirection: 'row' }, style), children)
@@ -38,27 +39,38 @@ function button(label, onClick) {
   return Button({ label, style, onClick })
 }
 
-// 24 barre su una scala fissa. Si scrivono solo il massimo e l'asse delle ore.
-function chart(title, values, lo, hi, color) {
+// 24 barre su una scala fissa. Toccando una colonna si sceglie l'ora, uguale per tutti i grafici.
+// L'energia e' quella a fine ora, battito e stress sono medie dell'ora.
+function chart(title, values, lo, hi, color, hour, pick) {
   const known = values.filter((v) => v !== null)
   const max = known.length ? Math.max(...known) : null
   const at = values.indexOf(max)
   const bars = values.map((v, i) => {
     const h = v === null ? 0 : Math.max(2, Math.round((90 * (Math.min(v, hi) - lo)) / (hi - lo)))
-    return box({ flex: '1 1 0', minWidth: 0, height: '90px', display: 'flex', alignItems: 'flex-end' }, [
+    const column = { flex: '1 1 0', minWidth: 0, height: '110px', display: 'flex', alignItems: 'flex-end' }
+    // si tocca tutta la colonna, non solo la barra
+    return box(Object.assign(column, { background: i === hour ? '#2b3430' : 'transparent' }), [
       box({
         width: '100%',
         marginRight: i < 23 ? '2px' : 0,
         height: h + 'px',
         background: color,
+        opacity: hour < 0 || i === hour ? 1 : 0.5,
         borderRadius: '3px 3px 0 0',
       }),
-    ])
+    ], () => pick(i === hour ? -1 : i))
   })
   const axis = ['0', '6', '12', '18'].map((t) => line(t, { flex: '1 1 0', color: SOFT, fontSize: '12px' }))
   return card([
-    line(title, { fontWeight: 600 }),
-    line(max === null ? 'Nessun dato' : 'Massimo ' + max + ' alle ' + at, { color: SOFT, fontSize: '13px', marginBottom: '8px' }),
+    row([
+      line(title, { flex: '1 1 0', fontWeight: 600 }),
+      line(hour < 0 ? 'Tocca una barra' : slot(hour) + ': ' + (values[hour] === null ? 'nessun dato' : values[hour]), {
+        color: hour < 0 ? SOFT : INK,
+        fontSize: hour < 0 ? '13px' : '17px',
+        fontWeight: hour < 0 ? 400 : 600,
+      }),
+    ]),
+    line(max === null ? 'Nessun dato' : 'Massimo ' + max + ', ore ' + slot(at), { color: SOFT, fontSize: '13px', marginBottom: '8px' }),
     row(bars, { borderBottom: '1px solid #3a4540' }),
     row(axis),
   ])
@@ -113,6 +125,9 @@ AppSettingsPage({
     const d = parseDay(days[keys[i]])
     const s = summary(d)
     const go = (k) => set({ key: k === keys.length - 1 ? '' : keys[k] })
+    const hour = ui.hour >= 0 && ui.hour < 24 ? ui.hour : -1
+    const lastHour = Math.max(0, Math.ceil(d.n / 60) - 1)
+    const pick = (h) => set({ hour: h })
     const at = new Date(+settingsStorage.getItem('aggiornato'))
 
     const recent = keys
@@ -145,9 +160,17 @@ AppSettingsPage({
         line(show(s.last), { fontSize: '52px', lineHeight: '58px', fontWeight: 600 }),
         line((d.n < 1440 ? 'alle ' + clock(d.n) : 'a fine giornata') + ', massimo del giorno ' + show(s.best), { color: SOFT }),
       ]),
-      chart('Energia', d.hours.map((h) => h.energy), 0, 100, ENERGY),
-      chart('Battito medio', d.hours.map((h) => h.hr), 30, 180, HEART),
-      chart('Stress medio', d.hours.map((h) => h.stress), 0, 100, STRESS),
+      row(
+        [
+          button('Ora prima', () => pick(hour < 0 ? lastHour : Math.max(0, hour - 1))),
+          line(hour < 0 ? 'Tutte le ore' : 'Ore ' + slot(hour), { fontWeight: 600 }),
+          button('Ora dopo', () => pick(hour < 0 ? 0 : Math.min(lastHour, hour + 1))),
+        ],
+        { justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }
+      ),
+      chart('Energia', d.hours.map((h) => h.energy), 0, 100, ENERGY, hour, pick),
+      chart('Battito medio', d.hours.map((h) => h.hr), 30, 180, HEART, hour, pick),
+      chart('Stress medio', d.hours.map((h) => h.stress), 0, 100, STRESS, hour, pick),
       card([
         pair('Calorie attive', d.active + ' kcal'),
         pair('Attive secondo Zepp', d.zepp + ' kcal'),
