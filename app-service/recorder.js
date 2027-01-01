@@ -21,17 +21,26 @@ function add(x) {
 }
 
 // Salva i blocchi modificati; quelli gia' chiusi si tolgono dalla memoria.
+// Un blocco che non si riesce a scrivere non deve fermare gli altri: si riprova al minuto dopo.
 function save() {
   const paths = Object.keys(blocks)
+  const last = paths[paths.length - 1]
   let done = false
   for (const path of paths) {
-    if (!blocks[path].dirty) continue
-    writeBlock(path, blocks[path].rows)
-    blocks[path].dirty = false
-    done = true
+    const b = blocks[path]
+    if (b.dirty) {
+      try {
+        writeBlock(path, b.rows)
+        b.dirty = false
+        done = true
+      } catch (e) {
+        error = path.slice(-1) + ' ' + ('' + e).slice(0, 40)
+      }
+    }
+    if (path !== last && !b.dirty) delete blocks[path]
   }
-  const last = paths[paths.length - 1]
-  for (const path of paths) if (path !== last) delete blocks[path]
+  // al massimo un giorno di campioni in attesa
+  if (paths.length > 8) delete blocks[paths[0]]
   return done
 }
 
@@ -46,6 +55,7 @@ function tick() {
       if (x) add(x)
       if (slot % 6 === 0 || m >= 1430) dayDue = true
     }
+    const failed = error
     if (save()) {
       // un solo lavoro per minuto
     } else if (dayDue) {
@@ -54,7 +64,7 @@ function tick() {
       dayDue = false
     }
     if (fresh || error) {
-      writeJson('svc', { m, err: error, starts }, false)
+      writeJson('svc', { m, err: error || failed, starts }, false)
       error = ''
     }
   } catch (e) {

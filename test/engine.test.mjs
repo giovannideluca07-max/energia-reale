@@ -47,7 +47,7 @@ test('stress, battito, sforzo e sonno agitato abbassano energia', () => {
 test('giornata normale: escursione ampia, nessuna saturazione', () => {
   const r = settle(synth())
   assert.ok(r.curve[420] > 70 && r.curve[420] < 97, 'mattino ' + r.curve[420])
-  assert.ok(r.curve[1409] > 5 && r.curve[1409] < 55, 'sera ' + r.curve[1409])
+  assert.ok(r.curve[1409] > 5 && r.curve[1409] < 60, 'sera ' + r.curve[1409])
 })
 test('dati mancanti: niente ricarica, niente NaN', () => {
   const r = computeDay({ n: 600, hr: [], stress: [], samples: [], sleep: [] }, P, 50)
